@@ -1,7 +1,5 @@
 """Training and evaluation loops.
 
-Day 3: implement ``train_one_epoch``, ``evaluate`` and ``predict_proba``.
-
 Keep these functions generic: they should work for any model in
 ``ising_ml.models`` and any DataLoader yielding (x, y) pairs.
 """
@@ -35,7 +33,36 @@ def train_one_epoch(
     zero_grad, forward, loss, backward, step. Accumulate the loss weighted
     by batch size.
     """
-    raise NotImplementedError("Day 3")
+
+    # Set the model to training mode
+    model.train()
+
+    total_loss = 0.0
+    total_samples = 0
+
+    # Iterate over the DataLoader
+    for x, y in loader:
+        # Move data to the specified device
+        x, y = x.to(device), y.to(device)
+
+        # Zero the gradients
+        optimizer.zero_grad()
+
+        # Forward pass
+        logits = model(x)
+        loss = loss_fn(logits, y.float())
+
+        # Backward pass and optimization step
+        loss.backward()
+        optimizer.step()
+
+        # Accumulate the total loss and sample count
+        batch_size = x.shape[0]
+        total_loss += loss.item() * batch_size
+        total_samples += batch_size
+
+    # Return average loss
+    return total_loss / total_samples
 
 
 @torch.no_grad()
@@ -43,10 +70,39 @@ def evaluate(
     model: nn.Module, loader: DataLoader, loss_fn: nn.Module, device: torch.device
 ) -> dict[str, float]:
     """Return {"loss": mean loss, "accuracy": fraction correct} on ``loader``.
-
-    Remember model.eval(). A logit > 0 means "predicted ordered".
     """
-    raise NotImplementedError("Day 3")
+    model.eval()
+    total_loss = 0.0
+    total_samples = 0
+    correct_predictions = 0
+
+    # Iterate over the DataLoader without computing gradients
+    for x, y in loader:
+        # Move data to the specified device
+        x, y = x.to(device), y.to(device)
+
+        # Forward pass
+        logits = model(x)
+
+        # Compute the loss
+        loss = loss_fn(logits, y)
+
+        # Accumulate the total loss and sample count
+        total_loss += loss.item() * x.size(0)
+
+        # Accumulate total sample count
+        total_samples += x.size(0)
+
+        # Count correct predictions
+        predictions = logits > 0
+        correct = predictions == (y > 0.5)
+
+        correct_predictions += correct.sum().item()
+
+    return {
+        "loss": total_loss / total_samples,
+        "accuracy": correct_predictions / total_samples,
+    }
 
 
 @torch.no_grad()
@@ -54,4 +110,23 @@ def predict_proba(
     model: nn.Module, x: torch.Tensor, device: torch.device, batch_size: int = 512
 ) -> torch.Tensor:
     """Probability of "ordered" (sigmoid of the logit) for every sample in x, shape (N,)."""
-    raise NotImplementedError("Day 3")
+    model.eval()
+
+    probabilities = []
+
+    for i in range(0, x.size(0), batch_size):
+        # Get the current batch and move it to the specified device
+        batch_x = x[i : i + batch_size].to(device)
+
+        # Forward pass through the model
+        logits = model(batch_x)
+
+        # Apply sigmoid to get probabilities
+        probs = torch.sigmoid(logits)
+
+        # Append the probabilities to the list
+        probabilities.append(probs.cpu())
+
+    # Combine all batches into one tensor
+    return torch.cat(probabilities, dim=0)
+
