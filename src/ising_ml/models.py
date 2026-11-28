@@ -94,10 +94,45 @@ class Z2InvariantCNN(nn.Module):
 
     def __init__(self, channels: int = 16, n_layers: int = 2, kernel_size: int = 3):
         super().__init__()
-        raise NotImplementedError("Day 4")
+        if n_layers < 1:
+            raise ValueError("n_layers must be at least 1.")
+        if kernel_size < 1 or kernel_size % 2 == 0:
+            raise ValueError("kernel_size must be a positive odd integer.")
+
+        padding = kernel_size // 2  # To keep the spatial dimensions the same
+
+        # No bias for the Z2 symmetry
+        self.first = nn.Conv2d(
+            1, channels, kernel_size=kernel_size, padding=padding, padding_mode="circular", bias=False
+        )
+
+        layers = []
+
+        # Remaining layers
+        for _ in range(n_layers - 1):
+            layers.append(
+                nn.Conv2d(
+                    channels,
+                    channels,
+                    kernel_size=kernel_size,
+                    padding=padding,
+                    padding_mode="circular",
+                )
+            )
+            layers.append(nn.ReLU())
+
+        self.rest = nn.Sequential(*layers)
+        self.pool = nn.AdaptiveAvgPool2d(1)
+        self.classifier = nn.Linear(channels, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError("Day 4")
+        x = self.first(x)
+        x = torch.abs(x)
+        x = self.rest(x)
+        x = self.pool(x)
+        x = torch.flatten(x, 1)
+        x = self.classifier(x)
+        return x.squeeze(-1)
 
 
 def count_parameters(model: nn.Module) -> int:
