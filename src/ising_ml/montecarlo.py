@@ -22,9 +22,10 @@ so that every result in the repo is reproducible.
 """
 
 from __future__ import annotations
-from ising_ml.lattice import neighbour_sum
 
 import numpy as np
+
+from ising_ml.lattice import neighbour_sum
 
 
 def checkerboard_masks(L: int) -> tuple[np.ndarray, np.ndarray]:

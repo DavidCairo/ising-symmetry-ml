@@ -6,9 +6,10 @@ Keep these functions generic: they should work for any model in
 
 from __future__ import annotations
 
+import numpy as np
 import torch
 from torch import nn
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Dataset, random_split
 
 
 def get_device() -> torch.device:
@@ -69,8 +70,7 @@ def train_one_epoch(
 def evaluate(
     model: nn.Module, loader: DataLoader, loss_fn: nn.Module, device: torch.device
 ) -> dict[str, float]:
-    """Return {"loss": mean loss, "accuracy": fraction correct} on ``loader``.
-    """
+    """Return {"loss": mean loss, "accuracy": fraction correct} on ``loader``."""
     model.eval()
     total_loss = 0.0
     total_samples = 0
@@ -130,3 +130,80 @@ def predict_proba(
     # Combine all batches into one tensor
     return torch.cat(probabilities, dim=0)
 
+
+def set_seed(seed: int) -> None:
+    """Set random seeds for a reproducible training run."""
+    np.random.seed(seed)  # noqa: NPY002 -- seeds any legacy np.random use in scripts
+    torch.manual_seed(seed)
+
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def train_model(
+    model: nn.Module,
+    dataset: Dataset,
+    epochs: int,
+    device: torch.device,
+    batch_size: int = 64,
+    val_fraction: float = 0.1,
+    seed: int = 42,
+    learning_rate: float = 1e-3,
+    verbose: bool = True,
+) -> tuple[nn.Module, dict[str, list[float]]]:
+    """Train a model using a training/validation split.
+
+    Args:
+        model: Model to train.
+        dataset: Dataset yielding (x, y) pairs.
+        epochs: Number of training epochs.
+        device: Device on which to train.
+        batch_size: Batch size for training and validation.
+        val_fraction: Fraction of the dataset used for validation.
+        seed: Seed for the split and training-data shuffle.
+        learning_rate: Learning rate for Adam.
+        verbose: Whether to print epoch metrics.
+
+    Returns:
+        The trained model and a dictionary containing training history.
+    """
+    if not 0.0 < val_fraction < 1.0:
+        raise ValueError("val_fraction must be between 0 and 1.")
+
+    if epochs < 1:
+        raise ValueError("epochs must be at least 1.")
+
+    model = model.to(device)
+
+    n_val = int(val_fraction * len(dataset))
+    n_train = len(dataset) - n_val
+    if n_val == 0 or n_train == 0:
+        raise ValueError("Dataset too small for this val_fraction.")
+
+    train_subset, val_subset = random_split(
+        dataset, [n_train, n_val], generator=torch.Generator().manual_seed(seed)
+    )
+    train_loader = DataLoader(
+        train_subset, batch_size=batch_size, shuffle=True, generator=torch.Generator().manual_seed(seed)
+    )
+    val_loader = DataLoader(val_subset, batch_size=batch_size, shuffle=False)
+
+    loss_fn = nn.BCEWithLogitsLoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
+
+    history = {"train_loss": [], "val_loss": [], "val_accuracy": []}
+    for epoch in range(epochs):
+        train_loss = train_one_epoch(model, train_loader, optimizer, loss_fn, device)
+        val = evaluate(model, val_loader, loss_fn, device)
+
+        history["train_loss"].append(train_loss)
+        history["val_loss"].append(val["loss"])
+        history["val_accuracy"].append(val["accuracy"])
+
+        if verbose:
+            print(
+                f"Epoch {epoch + 1}/{epochs}: train loss {train_loss:.4f}, "
+                f"val loss {val['loss']:.4f}, val acc {val['accuracy']:.4f}"
+            )
+
+    return model, history

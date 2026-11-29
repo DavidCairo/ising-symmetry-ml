@@ -29,7 +29,7 @@ def spontaneous_magnetization(T: float | np.ndarray) -> float | np.ndarray:
     # The critical temperature.
     Tc = critical_temperature()
 
-    # Check the type of T and convert to array if necessary.
+    # Accept floats and arrays alike (a float becomes a 0-d array).
     T = np.asarray(T)
 
     # Ensure non-negative argument.
