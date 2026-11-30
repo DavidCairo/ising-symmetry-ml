@@ -6,10 +6,14 @@ Keep these functions generic: they should work for any model in
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, Dataset, random_split
+
+from ising_ml.analysis import estimate_crossing, mean_prediction_per_T
 
 
 def get_device() -> torch.device:
@@ -207,3 +211,38 @@ def train_model(
             )
 
     return model, history
+
+
+def compute_test_metrics(model, test_dataset, test_data, device):
+    """Return test accuracy, estimated T_c, and the mean P(ordered) curve."""
+    probabilities = predict_proba(model, test_dataset.spins, device).numpy()
+
+    labels = np.asarray(test_data["label"])
+    accuracy = float(np.mean((probabilities > 0.5) == (labels > 0.5)))
+
+    temps, mean_p = mean_prediction_per_T(test_data["T"], probabilities)
+    estimated_tc = estimate_crossing(temps, mean_p)
+
+    return accuracy, estimated_tc, temps, mean_p
+
+
+def epochs_for_min_steps(
+    epochs: int,
+    dataset_size: int,
+    min_steps: int,
+    batch_size: int = 64,
+    val_fraction: float = 0.1,
+) -> int:
+    """Ensure training performs at least min_steps optimizer updates."""
+    n_val = int(val_fraction * dataset_size)
+    n_train = dataset_size - n_val
+
+    if n_train <= 0:
+        raise ValueError("Dataset must contain training samples.")
+
+    batches_per_epoch = math.ceil(n_train / batch_size)
+
+    return max(
+        epochs,
+        math.ceil(min_steps / batches_per_epoch),
+    )
